@@ -19,6 +19,10 @@ function Account({ notice }: { notice?: string | undefined }) {
   const [next, setNext] = useState("");
   const [saved, setSaved] = useState<string>();
   const save = useAction();
+  const [newEmail, setNewEmail] = useState("");
+  const [emailPassword, setEmailPassword] = useState("");
+  const [emailSaved, setEmailSaved] = useState<string>();
+  const saveEmail = useAction();
   return (
     <Section title="Your account">
       <dl className="grid max-w-xl grid-cols-[120px_1fr] gap-y-2 text-[13px]">
@@ -60,6 +64,56 @@ function Account({ notice }: { notice?: string | undefined }) {
             {me.user.hasPassword ? "Change password" : "Set password"}
           </Button>
         </div>
+      </form>
+      <form
+        className="flex max-w-sm flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setEmailSaved(undefined);
+          void saveEmail
+            .run(async () => {
+              await api("/auth/email", {
+                method: "PATCH",
+                body: { email: newEmail.trim(), password: emailPassword },
+              });
+              await adopt();
+            })
+            .then((ok) => {
+              if (!ok) return;
+              setNewEmail("");
+              setEmailPassword("");
+              setEmailSaved("Email address updated.");
+            });
+        }}
+      >
+        <h3 className="text-[13px] font-medium">Change email</h3>
+        <Field label="New email address">
+          <input
+            type="email"
+            value={newEmail}
+            onChange={(e) => setNewEmail(e.target.value)}
+            placeholder={me.user.email}
+            className={inputClass}
+            required
+          />
+        </Field>
+        <Password label="Current password" value={emailPassword} onChange={setEmailPassword} />
+        <p className="text-[12px] text-muted">
+          {me.user.hasGoogle
+            ? "Changing to a different address disconnects Google sign-in; you will need to reconnect it after saving. "
+            : "If you use Google sign-in, changing to a different address requires reconnecting Google. "}
+          Pending invitations sent to your old address are not affected.
+        </p>
+        {saveEmail.error && <ErrorNote message={saveEmail.error} />}
+        <Saved text={emailSaved} />
+        <div>
+          <Button busy={saveEmail.busy} type="submit" disabled={!me.user.hasPassword}>
+            Change email
+          </Button>
+        </div>
+        {!me.user.hasPassword && (
+          <p className="text-[12px] text-muted">Set a password above before changing your email address.</p>
+        )}
       </form>
       {config.google && !me.user.hasGoogle && (
         <div className="flex max-w-xl flex-col items-start gap-2">
