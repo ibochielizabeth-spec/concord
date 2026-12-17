@@ -19,6 +19,11 @@ function Account({ notice }: { notice?: string | undefined }) {
   const [next, setNext] = useState("");
   const [saved, setSaved] = useState<string>();
   const save = useAction();
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
+  const deleteAccount = useAction();
+  const ownerOrgs = me.orgs.filter((o) => o.role === "owner");
   return (
     <Section title="Your account">
       <dl className="grid max-w-xl grid-cols-[120px_1fr] gap-y-2 text-[13px]">
@@ -69,6 +74,105 @@ function Account({ notice }: { notice?: string | undefined }) {
           <LinkButton href="/api/auth/google/start?link=1">Connect Google</LinkButton>
         </div>
       )}
+      <div className="flex max-w-xl flex-col items-start gap-3 border-t border-line pt-4">
+        <h3 className="text-[13px] font-medium">Delete account</h3>
+        <p className="text-[13px] text-muted">
+          Deleting your account removes your personal profile, credentials, and active sessions. It cannot be undone.
+        </p>
+        {me.orgs.length > 0 && (
+          <div className="w-full text-[13px]">
+            <p className="font-medium">Workspaces affected</p>
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-muted">
+              {me.orgs.map((o) => (
+                <li key={o.id}>
+                  <span className="text-ink">{o.name}</span> ({o.role})
+                  {o.role === "owner" && (
+                    <>
+                      {" — "}
+                      <a
+                        href="#/settings"
+                        className="underline hover:text-ink"
+                        onClick={async (e) => {
+                          if (o.id !== me.org.id) {
+                            e.preventDefault();
+                            await adopt(await api<Me>("/auth/switch", { body: { orgId: o.id } }));
+                            location.hash = "#/settings";
+                          }
+                        }}
+                      >
+                        transfer ownership in Team settings
+                      </a>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {ownerOrgs.length > 0 && (
+              <p className="mt-2 text-[12px] text-muted">
+                You cannot delete your account while you are the sole owner of a workspace. Transfer ownership or delete
+                the workspace first.
+              </p>
+            )}
+          </div>
+        )}
+        {!deletingAccount ? (
+          <Button variant="danger" onClick={() => setDeletingAccount(true)}>
+            Delete my account
+          </Button>
+        ) : (
+          <form
+            className="flex w-full max-w-sm flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void deleteAccount.run(async () => {
+                await api("/auth/account", {
+                  method: "DELETE",
+                  body: {
+                    confirm: deleteConfirm,
+                    ...(me.user.hasPassword ? { password: deletePassword } : {}),
+                  },
+                });
+                await adopt(null);
+                location.hash = "#/signin?deleted=1";
+              });
+            }}
+          >
+            {me.user.hasPassword && (
+              <Password label="Current password" value={deletePassword} onChange={setDeletePassword} />
+            )}
+            <Field label={`Type "${me.user.email}" to confirm`}>
+              <input
+                value={deleteConfirm}
+                onChange={(e) => setDeleteConfirm(e.target.value)}
+                className={inputClass}
+                autoFocus
+                required
+              />
+            </Field>
+            {deleteAccount.error && <ErrorNote message={deleteAccount.error} />}
+            <div className="flex gap-2">
+              <Button
+                variant="danger"
+                busy={deleteAccount.busy}
+                type="submit"
+                disabled={deleteConfirm !== me.user.email || (me.user.hasPassword && !deletePassword)}
+              >
+                Delete account
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  setDeletingAccount(false);
+                  setDeleteConfirm("");
+                  setDeletePassword("");
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        )}
+      </div>
     </Section>
   );
 }
