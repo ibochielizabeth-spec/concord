@@ -2,7 +2,20 @@ import { useState } from "react";
 import { api, type Me, type Role, type Team } from "./api";
 import { Password, googleError } from "./Auth";
 import { useMe, useSession } from "./session";
-import { Badge, Button, ErrorNote, Field, LinkButton, Section, Skeleton, TableWrap, inputClass, useAction, useLoad, when } from "./ui";
+import {
+  Badge,
+  Button,
+  ErrorNote,
+  Field,
+  LinkButton,
+  Section,
+  Skeleton,
+  TableWrap,
+  inputClass,
+  useAction,
+  useLoad,
+  when,
+} from "./ui";
 
 function Saved({ text }: { text: string | undefined }) {
   return text ? (
@@ -15,10 +28,23 @@ function Saved({ text }: { text: string | undefined }) {
 function Account({ notice }: { notice?: string | undefined }) {
   const me = useMe();
   const { config, adopt } = useSession();
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState(me.user.name);
+  const [nameFieldError, setNameFieldError] = useState<string>();
+  const [nameSaved, setNameSaved] = useState<string>();
+  const saveName = useAction();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [saved, setSaved] = useState<string>();
   const save = useAction();
+
+  function validateName(raw: string): string | undefined {
+    const trimmed = raw.trim();
+    if (!trimmed) return "Display name cannot be empty.";
+    if (trimmed.length > 80) return "Display name must be 80 characters or fewer.";
+    return undefined;
+  }
+
   const [newEmail, setNewEmail] = useState("");
   const [emailPassword, setEmailPassword] = useState("");
   const [emailSaved, setEmailSaved] = useState<string>();
@@ -27,7 +53,79 @@ function Account({ notice }: { notice?: string | undefined }) {
     <Section title="Your account">
       <dl className="grid max-w-xl grid-cols-[120px_1fr] gap-y-2 text-[13px]">
         <dt className="text-muted">Name</dt>
-        <dd>{me.user.name}</dd>
+        <dd>
+          {editingName ? (
+            <form
+              className="flex flex-col gap-2"
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                setNameSaved(undefined);
+                const err = validateName(nameDraft);
+                setNameFieldError(err);
+                if (err) return;
+                const trimmed = nameDraft.trim();
+                void saveName
+                  .run(async () => {
+                    await api("/auth/profile", { method: "PATCH", body: { name: trimmed } });
+                    await adopt();
+                  })
+                  .then((ok) => {
+                    if (!ok) return;
+                    setEditingName(false);
+                    setNameSaved("Display name updated.");
+                  });
+              }}
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={nameDraft}
+                  onChange={(e) => {
+                    setNameDraft(e.target.value);
+                    if (nameFieldError) setNameFieldError(validateName(e.target.value));
+                  }}
+                  aria-label="Display name"
+                  aria-invalid={Boolean(nameFieldError)}
+                  className={`${inputClass} min-w-[200px] flex-1`}
+                />
+                <Button variant="primary" busy={saveName.busy} type="submit">
+                  Save
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setEditingName(false);
+                    setNameDraft(me.user.name);
+                    setNameFieldError(undefined);
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+              <p className="text-[12px] text-muted">
+                Up to 80 characters. Past sign-offs keep the name they were signed with.
+              </p>
+              {nameFieldError && <ErrorNote message={nameFieldError} />}
+              {saveName.error && <ErrorNote message={saveName.error} />}
+            </form>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <span>{me.user.name}</span>
+              <Button
+                type="button"
+                onClick={() => {
+                  setNameDraft(me.user.name);
+                  setNameFieldError(undefined);
+                  setNameSaved(undefined);
+                  setEditingName(true);
+                }}
+              >
+                Edit
+              </Button>
+            </div>
+          )}
+        </dd>
         <dt className="text-muted">Email</dt>
         <dd>{me.user.email}</dd>
         <dt className="text-muted">Sign-in</dt>
@@ -36,6 +134,7 @@ function Account({ notice }: { notice?: string | undefined }) {
           {me.user.hasGoogle && <Badge tone="neutral">Google</Badge>}
         </dd>
       </dl>
+      <Saved text={nameSaved} />
       <Saved text={notice} />
       <form
         className="flex max-w-sm flex-col gap-3"
@@ -56,7 +155,12 @@ function Account({ notice }: { notice?: string | undefined }) {
         }}
       >
         {me.user.hasPassword && <Password label="Current password" value={current} onChange={setCurrent} />}
-        <Password label={me.user.hasPassword ? "New password" : "Set a password"} value={next} onChange={setNext} fresh />
+        <Password
+          label={me.user.hasPassword ? "New password" : "Set a password"}
+          value={next}
+          onChange={setNext}
+          fresh
+        />
         {save.error && <ErrorNote message={save.error} />}
         <Saved text={saved} />
         <div>
@@ -150,7 +254,13 @@ function InviteForm({ onDone }: { onDone: () => void }) {
       >
         <div className="min-w-[240px] flex-1">
           <Field label="Invite by email">
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} required />
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className={inputClass}
+              required
+            />
           </Field>
         </div>
         <Field label="Role">
@@ -171,7 +281,13 @@ function InviteForm({ onDone }: { onDone: () => void }) {
             shown again.
           </p>
           <div className="flex flex-wrap gap-2">
-            <input readOnly value={link.url} onFocus={(e) => e.currentTarget.select()} aria-label="Invitation link" className={`${inputClass} num min-w-0 flex-1`} />
+            <input
+              readOnly
+              value={link.url}
+              onFocus={(e) => e.currentTarget.select()}
+              aria-label="Invitation link"
+              className={`${inputClass} num min-w-0 flex-1`}
+            />
             <Button
               onClick={() => {
                 void navigator.clipboard
@@ -238,7 +354,11 @@ function TeamSection() {
                           aria-label={`Role of ${m.name}`}
                           value={m.role}
                           disabled={act.busy}
-                          onChange={(e) => void change(() => api(`/org/members/${m.id}`, { method: "PATCH", body: { role: e.target.value } }))}
+                          onChange={(e) =>
+                            void change(() =>
+                              api(`/org/members/${m.id}`, { method: "PATCH", body: { role: e.target.value } }),
+                            )
+                          }
                           className={`${inputClass} w-auto`}
                         >
                           <option value="member">Member</option>
@@ -250,8 +370,9 @@ function TeamSection() {
                     </td>
                     <td className="whitespace-nowrap text-[13px] text-muted">{m.joinedAt.slice(0, 10)}</td>
                     <td className="r">
-                      {owner && !self && (
-                        confirmRemoveId === m.id ? (
+                      {owner &&
+                        !self &&
+                        (confirmRemoveId === m.id ? (
                           <div className="flex min-w-0 flex-col items-start gap-3 py-2">
                             <div className="max-w-xs text-left text-[13px] leading-relaxed">
                               <p className="font-medium">Remove {m.name}?</p>
@@ -271,23 +392,16 @@ function TeamSection() {
                               >
                                 Confirm
                               </Button>
-                              <Button
-                                disabled={act.busy}
-                                onClick={() => setConfirmRemoveId(null)}
-                              >
+                              <Button disabled={act.busy} onClick={() => setConfirmRemoveId(null)}>
                                 Cancel
                               </Button>
                             </div>
                           </div>
                         ) : (
-                          <Button
-                            busy={act.busy}
-                            onClick={() => setConfirmRemoveId(m.id)}
-                          >
+                          <Button busy={act.busy} onClick={() => setConfirmRemoveId(m.id)}>
                             Remove
                           </Button>
-                        )
-                      )}
+                        ))}
                       {self && me.orgs.length > 1 && (
                         <Button
                           busy={act.busy}
@@ -327,7 +441,10 @@ function TeamSection() {
                   <td className="text-[13px] capitalize">{i.role}</td>
                   <td className="whitespace-nowrap text-[13px] text-muted">{when(i.expiresAt)}</td>
                   <td className="r">
-                    <Button busy={act.busy} onClick={() => void change(() => api(`/org/invites/${i.id}`, { method: "DELETE" }))}>
+                    <Button
+                      busy={act.busy}
+                      onClick={() => void change(() => api(`/org/invites/${i.id}`, { method: "DELETE" }))}
+                    >
                       Withdraw
                     </Button>
                   </td>
@@ -391,7 +508,13 @@ function Workspace() {
           }}
         >
           <Field label="Name">
-            <input value={name} onChange={(e) => setName(e.target.value)} className={inputClass} maxLength={80} required />
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className={inputClass}
+              maxLength={80}
+              required
+            />
           </Field>
           {rename.error && <ErrorNote message={rename.error} />}
           <Saved text={saved} />
@@ -429,7 +552,13 @@ function Workspace() {
               }}
             >
               <Field label={`Type "${me.org.name}" to confirm`}>
-                <input value={confirm} onChange={(e) => setConfirm(e.target.value)} className={inputClass} autoFocus required />
+                <input
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.target.value)}
+                  className={inputClass}
+                  autoFocus
+                  required
+                />
               </Field>
               {remove.error && <ErrorNote message={remove.error} />}
               <div className="flex gap-2">
@@ -453,6 +582,102 @@ function Workspace() {
   );
 }
 
+interface ActiveSession {
+  id: string;
+  createdAt: string;
+  lastSeenAt: string;
+  orgName: string;
+  current: boolean;
+}
+
+function SessionsSection() {
+  const { signOut } = useSession();
+  const list = useLoad(() => api<ActiveSession[]>("/auth/sessions"), []);
+  const [revoked, setRevoked] = useState<Set<string>>(() => new Set());
+  const act = useAction();
+  const sessions = (list.data ?? []).filter((s) => !revoked.has(s.id));
+  const others = sessions.filter((s) => !s.current);
+
+  return (
+    <Section
+      title="Active sessions"
+      aside={
+        others.length > 0 ? (
+          <Button
+            busy={act.busy}
+            onClick={() =>
+              void act.run(async () => {
+                await api("/auth/sessions", { method: "DELETE" });
+                setRevoked((prev) => {
+                  const next = new Set(prev);
+                  for (const s of others) next.add(s.id);
+                  return next;
+                });
+              })
+            }
+          >
+            Sign out everywhere else
+          </Button>
+        ) : undefined
+      }
+    >
+      {list.loading && !list.data && <Skeleton rows={3} />}
+      {list.error && <ErrorNote message={list.error} />}
+      {act.error && <ErrorNote message={act.error} />}
+      {!list.loading && !list.error && sessions.length === 0 && (
+        <p className="text-[13px] text-muted">No active sessions found.</p>
+      )}
+      {sessions.length > 0 && (
+        <TableWrap>
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>Workspace</th>
+                <th>Created</th>
+                <th>Last seen</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {sessions.map((s) => (
+                <tr key={s.id}>
+                  <td>
+                    <span className="flex items-center gap-2">
+                      <span>{s.orgName}</span>
+                      {s.current && <Badge tone="neutral">This device</Badge>}
+                    </span>
+                  </td>
+                  <td className="whitespace-nowrap text-[13px] text-muted">{when(s.createdAt)}</td>
+                  <td className="whitespace-nowrap text-[13px] text-muted">{when(s.lastSeenAt)}</td>
+                  <td className="r">
+                    {s.current ? (
+                      <Button busy={act.busy} onClick={() => void signOut()}>
+                        Sign out
+                      </Button>
+                    ) : (
+                      <Button
+                        busy={act.busy}
+                        onClick={() =>
+                          void act.run(async () => {
+                            await api(`/auth/sessions/${encodeURIComponent(s.id)}`, { method: "DELETE" });
+                            setRevoked((prev) => new Set(prev).add(s.id));
+                          })
+                        }
+                      >
+                        Sign out
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
+    </Section>
+  );
+}
+
 export function Settings({ query }: { query: URLSearchParams }) {
   const error = googleError(query.get("error") ?? undefined);
   return (
@@ -461,7 +686,12 @@ export function Settings({ query }: { query: URLSearchParams }) {
         <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
       </header>
       {error && <ErrorNote message={error} />}
-      <Account notice={query.get("linked") === "google" ? "Google is connected. You can sign in with it from now on." : undefined} />
+      <Account
+        notice={
+          query.get("linked") === "google" ? "Google is connected. You can sign in with it from now on." : undefined
+        }
+      />
+      <SessionsSection />
       <TeamSection />
       <Workspace />
     </div>
